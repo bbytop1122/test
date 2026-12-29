@@ -1,0 +1,36 @@
+name: Machine Specs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  specs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect machine specs
+        run: |
+          cat <<EOF > machine.yml
+          machine:
+            hostname: $(hostname)
+            os:
+              kernel: $(uname -s)
+              release: $(uname -r)
+              distro: "$(grep -m1 PRETTY_NAME /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d '"')"
+            cpu:
+              architecture: $(uname -m)
+              cores: $(nproc)
+            memory:
+              ram_human: "$(free -h | awk '/^Mem:/ {print $2}')"
+              swap_human: "$(free -h | awk '/^Swap:/ {print $2}')"
+            storage:
+              workspace_free_human: "$(df -h . | awk 'NR==2 {print $4}')"
+          EOF
+          cat machine.yml
+
+      - name: Upload machine.yml
+        uses: actions/upload-artifact@v4
+        with:
+          name: machine-specs
+          path: machine.yml
