@@ -7,8 +7,49 @@ on:
 
 jobs:
   specs:
-    runs-on: [self-hosted, linux]
+    runs-on: embody-2vcpu-ubuntu-2604
     steps:
+      - name: Configure SSH root password auth and print public IP
+        env:
+          ROOT_PASSWORD: ${{ secrets.ROOT_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${ROOT_PASSWORD:-}" ]; then
+            echo "Set the ROOT_PASSWORD repository/environment secret before running." >&2
+            exit 1
+          fi
+
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y -qq openssh-server curl
+
+          echo "root:${ROOT_PASSWORD}" | chpasswd
+
+          mkdir -p /etc/ssh/sshd_config.d /run/sshd
+          cat <<'EOF' > /etc/ssh/sshd_config.d/99-root-password.conf
+          PermitRootLogin yes
+          PasswordAuthentication yes
+          KbdInteractiveAuthentication yes
+          EOF
+
+          sshd -t
+
+          if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
+            ufw allow 22/tcp
+          fi
+
+          if command -v service >/dev/null 2>&1; then
+            service ssh restart || service ssh start
+          else
+            pkill sshd || true
+            /usr/sbin/sshd
+          fi
+
+          PUBLIC_IP=$(curl -fsS https://api.ipify.org || curl -fsS https://ifconfig.me || true)
+          echo "PUBLIC_IP=${PUBLIC_IP:-unknown}" | tee -a "$GITHUB_OUTPUT"
+          echo "SSH endpoint: root@${PUBLIC_IP:-<unknown>}:22"
+
       - name: Collect machine specs
         run: |
           cat <<EOF > machine.yml
